@@ -1,93 +1,82 @@
 import os
-from telegram import Update
+import logging
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
-    Application,
-    CommandHandler,
-    ContextTypes
+Application,
+CommandHandler,
+CallbackQueryHandler,
+ContextTypes
 )
 
 TOKEN = os.getenv("BOT_TOKEN")
 
+logging.basicConfig(level=logging.INFO)
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(
-        "Welcome to Ceyamining Bot! 🚀\n\n"
-        "Earn points by completing available tasks.\n"
-        "Use /tasks to see available tasks."
-    )
+keyboard = [
+[InlineKeyboardButton("📋 Tasks", callback_data="tasks")],
+[InlineKeyboardButton("👥 Invite Friends", callback_data="invite")],
+[InlineKeyboardButton("💰 Balance", callback_data="balance")],
+[InlineKeyboardButton("💳 Withdraw", callback_data="withdraw")],
+[InlineKeyboardButton("ℹ️ Help", callback_data="help")]
+]
 
-async def tasks(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(
-        "📋 AVAILABLE TASKS\n\n"
-        "1. Watch approved advertisements.\n"
-        "2. Invite friends.\n"
-        "3. Complete available tasks.\n\n"
-        "Rewards depend on verified activity."
-    )
-
-async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(
-        "Welcome to Ceyamining support.\n"
-        "Commands: /start /tasks /help"
-    )
-
-def main():
-    if not TOKEN:
-        raise ValueError("BOT_TOKEN is missing!")
-
-    app = Application.builder().token(TOKEN).build()
-
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("tasks", tasks))
-    app.add_handler(CommandHandler("help", help_command))
-
-    print("Ceyamining Bot is running...")
-    app.run_polling()
-
-if __name__ == "__main__":
-    main()import os
-from telegram import Update
-from telegram.ext import (
-    Application,
-    CommandHandler,
-    ContextTypes
+await update.message.reply_text(
+    "🚀 WELCOME TO CEYAMINING BOT!\n\n"
+    "Complete tasks and earn rewards.\n"
+    "Invite friends and grow your balance!",
+    reply_markup=InlineKeyboardMarkup(keyboard)
 )
 
-TOKEN = os.getenv("BOT_TOKEN")
+async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
+query = update.callback_query
+await query.answer()
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(
-        "Welcome to Ceyamining Bot! 🚀\n\n"
-        "Earn points by completing available tasks.\n"
-        "Use /tasks to see available tasks."
-    )
-
-async def tasks(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(
+if query.data == "tasks":
+    text = (
         "📋 AVAILABLE TASKS\n\n"
         "1. Watch approved advertisements.\n"
-        "2. Invite friends.\n"
-        "3. Complete available tasks.\n\n"
+        "2. Complete verified tasks.\n"
+        "3. Invite friends.\n\n"
         "Rewards depend on verified activity."
     )
 
+elif query.data == "invite":
+    bot = await context.bot.get_me()
+    link = f"https://t.me/{bot.username}?start={query.from_user.id}"
+    text = f"👥 INVITE FRIENDS\n\nYour referral link:\n{link}"
+
+elif query.data == "balance":
+    text = "💰 YOUR BALANCE\n\nYour verified rewards will appear here."
+
+elif query.data == "withdraw":
+    text = "💳 WITHDRAWAL\n\nWithdrawal will be available after payment integration."
+
+else:
+    text = "ℹ️ CEYAMINING SUPPORT\n\nUse /start to open the main menu."
+
+await query.edit_message_text(text)
+
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(
-        "Welcome to Ceyamining support.\n"
-        "Commands: /start /tasks /help"
-    )
+await update.message.reply_text(
+"CEYAMINING BOT HELP\n\n"
+"/start - Main menu\n"
+"/help - Support"
+)
 
 def main():
-    if not TOKEN:
-        raise ValueError("BOT_TOKEN is missing!")
+if not TOKEN:
+raise ValueError("BOT_TOKEN is missing!")
 
-    app = Application.builder().token(TOKEN).build()
+app = Application.builder().token(TOKEN).build()
 
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("tasks", tasks))
-    app.add_handler(CommandHandler("help", help_command))
+app.add_handler(CommandHandler("start", start))
+app.add_handler(CommandHandler("help", help_command))
+app.add_handler(CallbackQueryHandler(buttons))
 
-    print("Ceyamining Bot is running...")
-    app.run_polling()
+print("CEYAMINING BOT IS RUNNING!")
 
-if __name__ == "__main__":
-    main()
+app.run_polling()
+
+if name == "main":
+main()

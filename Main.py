@@ -1,523 +1,626 @@
 import os
+import json
 import logging
-import sqlite3
+
+import firebase_admin
+from firebase_admin import credentials, firestore
 
 from telegram import (
-Update,
-InlineKeyboardButton,
-InlineKeyboardMarkup
+    Update,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup
 )
+
 from telegram.ext import (
-Application,
-CommandHandler,
-CallbackQueryHandler,
-ContextTypes
+    Application,
+    CommandHandler,
+    CallbackQueryHandler,
+    ContextTypes
 )
+
+# =========================
+# CONFIGURATION
+# =========================
 
 TOKEN = os.getenv("BOT_TOKEN")
 
 ADMIN_IDS = [
-int(x) for x in os.getenv("ADMIN_IDS", "").split(",")
-if x.strip()
+    int(x.strip())
+    for x in os.getenv("ADMIN_IDS", "").split(",")
+    if x.strip()
 ]
-
-DB = "ceyamining.db"
 
 REFERRAL_BONUS = 10
 
 logging.basicConfig(level=logging.INFO)
 
-DATABASE
+# =========================
+# FIREBASE ADMIN SDK
+# =========================
 
-def db():
-return sqlite3.connect(DB)
+firebase_key = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON")
 
-def init_db():
-conn = db()
-cur = conn.cursor()
+if firebase_key:
+    cred = credentials.Certificate(json.loads(firebase_key))
 
-cur.execute("""
-CREATE TABLE IF NOT EXISTS users (
-    user_id INTEGER PRIMARY KEY,
-    balance REAL DEFAULT 0,
-    referrals INTEGER DEFAULT 0,
-    referred_by INTEGER,
-    referral_paid INTEGER DEFAULT 0
-)
-""")
-
-cur.execute("""
-CREATE TABLE IF NOT EXISTS tasks (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    title TEXT,
-    reward REAL,
-    active INTEGER DEFAULT 1
-)
-""")
-
-cur.execute("""
-CREATE TABLE IF NOT EXISTS submissions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER,
-    task_id INTEGER,
-    status TEXT DEFAULT 'pending',
-    UNIQUE(user_id, task_id)
-)
-""")
-
-conn.commit()
-conn.close()
-
-REGISTER USER
-
-def register_user(user_id, referrer=None):
-conn = db()
-cur = conn.cursor()
-
-cur.execute(
-    "SELECT user_id FROM users WHERE user_id=?",
-    (user_id,)
-)
-
-if not cur.fetchone():
-    if referrer and referrer != user_id:
-        cur.execute(
-            "SELECT user_id FROM users WHERE user_id=?",
-            (referrer,)
-        )
-
-        if cur.fetchone():
-            cur.execute(
-                "INSERT INTO users (user_id, referred_by) VALUES (?, ?)",
-                (user_id, referrer)
-            )
-
-            cur.execute(
-                "UPDATE users SET referrals=referrals+1 WHERE user_id=?",
-                (referrer,)
-            )
-        else:
-            cur.execute(
-                "INSERT INTO users (user_id) VALUES (?)",
-                (user_id,)
-            )
-    else:
-        cur.execute(
-            "INSERT INTO users (user_id) VALUES (?)",
-            (user_id,)
-        )
-
-conn.commit()
-conn.close()
-
-START
-
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-user_id = update.effective_user.id
-
-referrer = None
-
-if context.args:
-    try:
-        referrer = int(context.args[0])
-    except ValueError:
-        pass
-
-register_user(user_id, referrer)
-
-keyboard = [
-    [InlineKeyboardButton("📋 Tasks", callback_data="tasks")],
-    [InlineKeyboardButton("👥 Invite Friends", callback_data="invite")],
-    [InlineKeyboardButton("🏆 My Points", callback_data="balance")],
-    [InlineKeyboardButton("ℹ️ Help", callback_data="help")]
-]
-
-await update.message.reply_text(
-    "🚀 WELCOME TO CEYAMINING BOT!\n\n"
-    "Complete tasks and collect points.\n"
-    "Invite friends and earn referral points!\n\n"
-    "Start collecting your points today!",
-    reply_markup=InlineKeyboardMarkup(keyboard)
-)
-
-BUTTONS
-
-async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
-query = update.callback_query
-await query.answer()
-
-user_id = query.from_user.id
-
-if query.data == "tasks":
-
-    conn = db()
-    cur = conn.cursor()
-
-    cur.execute(
-        "SELECT id, title, reward FROM tasks WHERE active=1"
+elif os.getenv("GOOGLE_APPLICATION_CREDENTIALS"):
+    cred = credentials.Certificate(
+        os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
     )
 
-    tasks = cur.fetchall()
-    conn.close()
+else:
+    raise ValueError("Firebase credentials missing!")
 
-    if not tasks:
+if not firebase_admin._apps:
+    firebase_admin.initialize_app(cred)
+
+db = firestore.client()
+
+users = db.collection("users")
+tasks = db.collection("tasks")
+submissions = db.collection("submissions")
+
+
+# =========================
+# REGISTER USER
+# =========================
+
+@firestore.transactional
+def register_transaction(transaction, user_ref, referrer_ref, user_id):
+
+    user = user_ref.get(transaction=transaction)
+
+    if user.exists:
+        return
+
+    referrer = None
+
+    if referrer_ref:
+        referrer = referrer_ref.get(transaction=transaction)
+
+    data = {
+        "user_id": user_id,
+        "balance": 0,
+        "referrals": 0,
+        "referred_by": None,
+        "referral_paid": False
+    }
+
+    if referrer and referrer.exists:
+        data["referred_by"] = int(referrer.id)
+
+        transaction.update(
+            referrer_ref,
+            {"referrals": firestore.Increment(1)}
+        )
+
+    transaction.set(user_ref, data)
+
+
+def register_user(user_id, referrer=None):
+
+    user_ref = users.document(str(user_id))
+
+    referrer_ref = None
+
+    if referrer and referrer != user_id:
+        referrer_ref = users.document(str(referrer))
+
+    transaction = db.transaction()
+
+    register_transaction(
+        transaction,
+        user_ref,
+        referrer_ref,
+        user_id
+    )
+
+
+# =========================
+# START
+# =========================
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+
+    user_id = update.effective_user.id
+
+    referrer = None
+
+    if context.args:
+        try:
+            referrer = int(context.args[0])
+        except ValueError:
+            pass
+
+    register_user(user_id, referrer)
+
+    keyboard = [
+        [InlineKeyboardButton("📋 Tasks", callback_data="tasks")],
+        [InlineKeyboardButton("👥 Invite Friends", callback_data="invite")],
+        [InlineKeyboardButton("🏆 My Points", callback_data="balance")],
+        [InlineKeyboardButton("ℹ️ Help", callback_data="help")]
+    ]
+
+    await update.message.reply_text(
+        "🚀 WELCOME TO CEYAMINING BOT!\n\n"
+        "Complete tasks and collect points.\n"
+        "Invite friends and earn referral points!\n\n"
+        "Start collecting your points today!",
+
+        reply_markup=InlineKeyboardMarkup(keyboard)
+    )
+
+
+# =========================
+# BUTTONS
+# =========================
+
+async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
+
+    query = update.callback_query
+
+    await query.answer()
+
+    user_id = query.from_user.id
+
+    if query.data == "tasks":
+
+        docs = tasks.where("active", "==", True).stream()
+
+        keyboard = []
+
+        for doc in docs:
+
+            task = doc.to_dict()
+
+            keyboard.append([
+                InlineKeyboardButton(
+                    f"{task['title']} - {int(task['reward'])} Points",
+                    callback_data=f"done_{doc.id}"
+                )
+            ])
+
+        if not keyboard:
+            await query.edit_message_text(
+                "📋 NO TASKS AVAILABLE RIGHT NOW."
+            )
+            return
+
         await query.edit_message_text(
-            "📋 NO TASKS AVAILABLE RIGHT NOW."
+            "📋 AVAILABLE TASKS\n\nChoose a task:",
+            reply_markup=InlineKeyboardMarkup(keyboard)
+        )
+
+    elif query.data == "invite":
+
+        bot = await context.bot.get_me()
+
+        link = f"https://t.me/{bot.username}?start={user_id}"
+
+        user = users.document(str(user_id)).get().to_dict()
+
+        referrals = user.get("referrals", 0) if user else 0
+
+        await query.edit_message_text(
+            "👥 INVITE FRIENDS\n\n"
+            f"Your referral link:\n{link}\n\n"
+            f"Total referrals: {referrals}\n"
+            f"Referral reward: {REFERRAL_BONUS} Points"
+        )
+
+    elif query.data == "balance":
+
+        user = users.document(str(user_id)).get().to_dict()
+
+        if not user:
+            await query.edit_message_text("Account not found.")
+            return
+
+        await query.edit_message_text(
+            "🏆 YOUR ACCOUNT\n\n"
+            f"⭐ Total Points: {int(user.get('balance', 0))}\n"
+            f"👥 Referrals: {user.get('referrals', 0)}"
+        )
+
+    else:
+
+        await query.edit_message_text(
+            "ℹ️ CEYAMINING HELP\n\n"
+            "/start - Main menu\n"
+            "/help - Help\n"
+            "Complete tasks to collect points."
+        )
+
+
+# =========================
+# TASK SUBMISSION
+# =========================
+
+async def done_task(update: Update, context: ContextTypes.DEFAULT_TYPE):
+
+    query = update.callback_query
+
+    await query.answer()
+
+    user_id = query.from_user.id
+
+    task_id = query.data.split("_", 1)[1]
+
+    task_ref = tasks.document(task_id)
+
+    task = task_ref.get()
+
+    if not task.exists or not task.to_dict().get("active", True):
+
+        await query.edit_message_text("Task unavailable.")
+        return
+
+    user_ref = users.document(str(user_id))
+
+    if not user_ref.get().exists:
+        register_user(user_id)
+
+    submission_id = f"{user_id}_{task_id}"
+
+    submission_ref = submissions.document(submission_id)
+
+    if submission_ref.get().exists:
+
+        await query.edit_message_text(
+            "You already submitted this task."
         )
         return
 
-    keyboard = []
+    task_data = task.to_dict()
 
-    for task_id, title, reward in tasks:
-        keyboard.append([
-            InlineKeyboardButton(
-                f"{title} - {int(reward)} Points",
-                callback_data=f"done_{task_id}"
+    submission_ref.create({
+        "user_id": user_id,
+        "task_id": task_id,
+        "title": task_data["title"],
+        "reward": task_data["reward"],
+        "status": "pending"
+    })
+
+    await query.edit_message_text(
+        f"✅ Task submitted: {task_data['title']}\n\n"
+        "Awaiting admin verification."
+    )
+
+    for admin in ADMIN_IDS:
+
+        try:
+
+            await context.bot.send_message(
+                admin,
+                "NEW TASK SUBMISSION\n\n"
+                f"Submission ID: {submission_id}\n"
+                f"User: {user_id}\n"
+                f"Task: {task_data['title']}\n\n"
+                "Use /pending to review."
             )
-        ])
 
-    await query.edit_message_text(
-        "📋 AVAILABLE TASKS\n\n"
-        "Choose a task to submit.",
-        reply_markup=InlineKeyboardMarkup(keyboard)
-    )
+        except Exception:
 
-elif query.data == "invite":
+            logging.exception("Admin notification failed")
 
-    bot = await context.bot.get_me()
-    link = f"https://t.me/{bot.username}?start={user_id}"
 
-    conn = db()
-    cur = conn.cursor()
-
-    cur.execute(
-        "SELECT referrals FROM users WHERE user_id=?",
-        (user_id,)
-    )
-
-    result = cur.fetchone()
-    conn.close()
-
-    referrals = result[0] if result else 0
-
-    await query.edit_message_text(
-        "👥 INVITE FRIENDS\n\n"
-        f"Your referral link:\n{link}\n\n"
-        f"Total referrals: {referrals}\n"
-        f"Referral reward: {REFERRAL_BONUS} Points\n\n"
-        "Points are awarded after your invited "
-        "friend completes an approved task."
-    )
-
-elif query.data == "balance":
-
-    conn = db()
-    cur = conn.cursor()
-
-    cur.execute(
-        "SELECT balance, referrals FROM users WHERE user_id=?",
-        (user_id,)
-    )
-
-    result = cur.fetchone()
-    conn.close()
-
-    points, referrals = result if result else (0, 0)
-
-    await query.edit_message_text(
-        "🏆 YOUR ACCOUNT\n\n"
-        f"⭐ Total Points: {int(points)}\n"
-        f"👥 Referrals: {referrals}"
-    )
-
-else:
-    await query.edit_message_text(
-        "ℹ️ CEYAMINING HELP\n\n"
-        "/start - Main menu\n"
-        "/help - Help\n\n"
-        "Complete tasks to collect points."
-    )
-
-TASK SUBMISSION
-
-async def done_task(update: Update, context: ContextTypes.DEFAULT_TYPE):
-query = update.callback_query
-await query.answer()
-
-user_id = query.from_user.id
-task_id = int(query.data.split("_")[1])
-
-conn = db()
-cur = conn.cursor()
-
-cur.execute(
-    "SELECT id FROM tasks WHERE id=? AND active=1",
-    (task_id,)
-)
-
-if not cur.fetchone():
-    conn.close()
-    await query.edit_message_text("Task unavailable.")
-    return
-
-try:
-    cur.execute(
-        "INSERT INTO submissions (user_id, task_id) VALUES (?, ?)",
-        (user_id, task_id)
-    )
-    sid = cur.lastrowid
-    conn.commit()
-
-except sqlite3.IntegrityError:
-    conn.close()
-    await query.edit_message_text(
-        "You already submitted this task."
-    )
-    return
-
-cur.execute(
-    "SELECT title FROM tasks WHERE id=?",
-    (task_id,)
-)
-
-title = cur.fetchone()[0]
-conn.close()
-
-await query.edit_message_text(
-    f"✅ Task submitted: {title}\n\n"
-    "Awaiting admin verification."
-)
-
-for admin in ADMIN_IDS:
-    try:
-        await context.bot.send_message(
-            admin,
-            f"NEW TASK SUBMISSION\n\n"
-            f"Submission ID: {sid}\n"
-            f"User: {user_id}\n"
-            f"Task: {title}\n\n"
-            f"Use /pending to review."
-        )
-    except Exception:
-        logging.exception("Admin notification failed")
-
-ADMIN ADD TASK
+# =========================
+# ADMIN ADD TASK
+# =========================
 
 async def addtask(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
-if update.effective_user.id not in ADMIN_IDS:
-    return
+    if update.effective_user.id not in ADMIN_IDS:
+        return
 
-try:
-    text = update.message.text.replace("/addtask", "", 1).strip()
-    reward, title = text.split("|", 1)
+    try:
 
-    reward = int(reward.strip())
-    title = title.strip()
+        text = update.message.text.replace(
+            "/addtask", "", 1
+        ).strip()
 
-    if reward <= 0 or not title:
-        raise ValueError()
+        reward, title = text.split("|", 1)
 
-    conn = db()
-    cur = conn.cursor()
+        reward = int(reward.strip())
+        title = title.strip()
 
-    cur.execute(
-        "INSERT INTO tasks (title, reward) VALUES (?, ?)",
-        (title, reward)
-    )
+        if reward <= 0 or not title:
+            raise ValueError()
 
-    conn.commit()
-    conn.close()
+        doc = tasks.document()
 
-    await update.message.reply_text(
-        f"✅ TASK ADDED\n\n"
-        f"Task: {title}\n"
-        f"Reward: {reward} Points"
-    )
+        doc.set({
+            "title": title,
+            "reward": reward,
+            "active": True
+        })
 
-except Exception:
-    await update.message.reply_text(
-        "Format:\n/addtask 50 | Watch advertisement"
-    )
+        await update.message.reply_text(
+            "✅ TASK ADDED\n\n"
+            f"Task: {title}\n"
+            f"Reward: {reward} Points"
+        )
 
-PENDING TASKS
+    except Exception:
+
+        await update.message.reply_text(
+            "Format:\n/addtask 50 | Watch advertisement"
+        )
+
+
+# =========================
+# PENDING TASKS
+# =========================
 
 async def pending(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
-if update.effective_user.id not in ADMIN_IDS:
-    return
+    if update.effective_user.id not in ADMIN_IDS:
+        return
 
-conn = db()
-cur = conn.cursor()
+    docs = submissions.where(
+        "status", "==", "pending"
+    ).stream()
 
-cur.execute("""
-SELECT s.id, s.user_id, t.title
-FROM submissions s
-JOIN tasks t ON s.task_id=t.id
-WHERE s.status='pending'
-""")
+    found = False
 
-submissions = cur.fetchall()
-conn.close()
+    for doc in docs:
 
-if not submissions:
-    await update.message.reply_text("No pending submissions.")
-    return
+        found = True
 
-for sid, uid, title in submissions:
+        data = doc.to_dict()
 
-    keyboard = [[
-        InlineKeyboardButton(
-            "✅ Approve",
-            callback_data=f"approve_{sid}"
-        ),
-        InlineKeyboardButton(
-            "❌ Reject",
-            callback_data=f"reject_{sid}"
+        keyboard = [[
+
+            InlineKeyboardButton(
+                "✅ Approve",
+                callback_data=f"approve_{doc.id}"
+            ),
+
+            InlineKeyboardButton(
+                "❌ Reject",
+                callback_data=f"reject_{doc.id}"
+            )
+
+        ]]
+
+        await update.message.reply_text(
+
+            f"Submission: {doc.id}\n"
+            f"User: {data['user_id']}\n"
+            f"Task: {data['title']}",
+
+            reply_markup=InlineKeyboardMarkup(keyboard)
         )
-    ]]
 
-    await update.message.reply_text(
-        f"Submission: {sid}\n"
-        f"User: {uid}\n"
-        f"Task: {title}",
-        reply_markup=InlineKeyboardMarkup(keyboard)
+    if not found:
+
+        await update.message.reply_text(
+            "No pending submissions."
+        )
+
+
+# =========================
+# APPROVE / REJECT
+# =========================
+
+@firestore.transactional
+def review_transaction(
+    transaction,
+    submission_ref,
+    user_ref,
+    referrer_ref,
+    action
+):
+
+    submission = submission_ref.get(transaction=transaction)
+
+    if not submission.exists:
+        return None
+
+    data = submission.to_dict()
+
+    if data["status"] != "pending":
+        return None
+
+    user = user_ref.get(transaction=transaction)
+
+    if not user.exists:
+        return None
+
+    user_data = user.to_dict()
+
+    if action == "approve":
+
+        transaction.update(
+            submission_ref,
+            {"status": "approved"}
+        )
+
+        transaction.update(
+            user_ref,
+            {"balance": firestore.Increment(data["reward"])}
+        )
+
+        referrer = user_data.get("referred_by")
+
+        if referrer and not user_data.get("referral_paid", False):
+
+            if referrer_ref and referrer_ref.get(
+                transaction=transaction
+            ).exists:
+
+                transaction.update(
+                    referrer_ref,
+                    {"balance": firestore.Increment(REFERRAL_BONUS)}
+                )
+
+            transaction.update(
+                user_ref,
+                {"referral_paid": True}
+            )
+
+        return {
+            "status": "approved",
+            "user_id": data["user_id"],
+            "reward": data["reward"],
+            "referrer": referrer
+        }
+
+    transaction.update(
+        submission_ref,
+        {"status": "rejected"}
     )
 
-APPROVE / REJECT
+    return {
+        "status": "rejected",
+        "user_id": data["user_id"]
+    }
+
 
 async def review(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
-query = update.callback_query
-await query.answer()
+    query = update.callback_query
 
-if query.from_user.id not in ADMIN_IDS:
-    return
+    await query.answer()
 
-action, sid = query.data.split("_")
-sid = int(sid)
+    if query.from_user.id not in ADMIN_IDS:
+        return
 
-conn = db()
-cur = conn.cursor()
+    action, submission_id = query.data.split("_", 1)
 
-cur.execute("""
-SELECT s.user_id, s.status, t.reward,
-       u.referred_by, u.referral_paid
-FROM submissions s
-JOIN tasks t ON s.task_id=t.id
-JOIN users u ON u.user_id=s.user_id
-WHERE s.id=?
-""", (sid,))
+    submission_ref = submissions.document(submission_id)
 
-row = cur.fetchone()
+    snapshot = submission_ref.get()
 
-if not row or row[1] != "pending":
-    conn.close()
-    await query.edit_message_text("Already reviewed.")
-    return
+    if not snapshot.exists:
+        await query.edit_message_text("Submission not found.")
+        return
 
-user_id, status, reward, referrer, referral_paid = row
+    data = snapshot.to_dict()
 
-if action == "approve":
+    user_id = data["user_id"]
 
-    cur.execute(
-        "UPDATE submissions SET status='approved' WHERE id=?",
-        (sid,)
+    user_ref = users.document(str(user_id))
+
+    user = user_ref.get()
+
+    if not user.exists:
+        await query.edit_message_text("User not found.")
+        return
+
+    referrer = user.to_dict().get("referred_by")
+
+    referrer_ref = (
+        users.document(str(referrer))
+        if referrer else None
     )
 
-    cur.execute(
-        "UPDATE users SET balance=balance+? WHERE user_id=?",
-        (reward, user_id)
+    transaction = db.transaction()
+
+    result = review_transaction(
+        transaction,
+        submission_ref,
+        user_ref,
+        referrer_ref,
+        action
     )
 
-    if referrer and not referral_paid:
+    if not result:
 
-        cur.execute(
-            "UPDATE users SET balance=balance+? WHERE user_id=?",
-            (REFERRAL_BONUS, referrer)
+        await query.edit_message_text(
+            "Already reviewed or submission unavailable."
         )
+        return
 
-        cur.execute(
-            "UPDATE users SET referral_paid=1 WHERE user_id=?",
-            (user_id,)
-        )
+    if result["status"] == "approved":
 
-    conn.commit()
-    conn.close()
-
-    await context.bot.send_message(
-        user_id,
-        f"🎉 TASK APPROVED!\n"
-        f"You earned {int(reward)} Points."
-    )
-
-    if referrer and not referral_paid:
         await context.bot.send_message(
-            referrer,
-            f"🎁 Referral bonus: {REFERRAL_BONUS} Points!"
+            user_id,
+            f"🎉 TASK APPROVED!\n"
+            f"You earned {int(result['reward'])} Points."
         )
 
-    await query.edit_message_text("✅ TASK APPROVED")
+        if result["referrer"]:
 
-else:
+            await context.bot.send_message(
+                result["referrer"],
+                f"🎁 Referral bonus: {REFERRAL_BONUS} Points!"
+            )
 
-    cur.execute(
-        "UPDATE submissions SET status='rejected' WHERE id=?",
-        (sid,)
-    )
+        await query.edit_message_text(
+            "✅ TASK APPROVED"
+        )
 
-    conn.commit()
-    conn.close()
+    else:
 
-    await context.bot.send_message(
-        user_id,
-        "Your task submission was rejected."
-    )
+        await context.bot.send_message(
+            user_id,
+            "Your task submission was rejected."
+        )
 
-    await query.edit_message_text("❌ TASK REJECTED")
+        await query.edit_message_text(
+            "❌ TASK REJECTED"
+        )
 
-HELP
+
+# =========================
+# HELP
+# =========================
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-await update.message.reply_text(
-"CEYAMINING BOT\n\n"
-"/start - Main menu\n"
-"/help - Help\n\n"
-"Earn points by completing approved tasks."
-)
 
-MAIN
+    await update.message.reply_text(
+        "CEYAMINING BOT\n\n"
+        "/start - Main menu\n"
+        "/help - Help\n\n"
+        "Earn points by completing approved tasks."
+    )
+
+
+# =========================
+# MAIN
+# =========================
 
 def main():
 
-if not TOKEN:
-    raise ValueError("BOT_TOKEN is missing!")
+    if not TOKEN:
+        raise ValueError("BOT_TOKEN is missing!")
 
-if not ADMIN_IDS:
-    raise ValueError("ADMIN_IDS is missing!")
+    if not ADMIN_IDS:
+        raise ValueError("ADMIN_IDS is missing!")
 
-init_db()
+    app = Application.builder().token(TOKEN).build()
 
-app = Application.builder().token(TOKEN).build()
+    app.add_handler(CommandHandler("start", start))
 
-app.add_handler(CommandHandler("start", start))
-app.add_handler(CommandHandler("help", help_command))
-app.add_handler(CommandHandler("addtask", addtask))
-app.add_handler(CommandHandler("pending", pending))
+    app.add_handler(CommandHandler("help", help_command))
 
-app.add_handler(
-    CallbackQueryHandler(done_task, pattern=r"^done_\d+$")
-)
+    app.add_handler(CommandHandler("addtask", addtask))
 
-app.add_handler(
-    CallbackQueryHandler(review, pattern=r"^(approve|reject)_\d+$")
-)
+    app.add_handler(CommandHandler("pending", pending))
 
-app.add_handler(CallbackQueryHandler(buttons))
+    app.add_handler(
+        CallbackQueryHandler(
+            done_task,
+            pattern=r"^done_.+$"
+        )
+    )
 
-print("CEYAMINING POINTS BOT IS RUNNING!")
+    app.add_handler(
+        CallbackQueryHandler(
+            review,
+            pattern=r"^(approve|reject)_.+$"
+        )
+    )
 
-app.run_polling()
+    app.add_handler(
+        CallbackQueryHandler(buttons)
+    )
 
-if name == "main":
-main()
+    print("CEYAMINING FIREBASE BOT IS RUNNING!")
+
+    app.run_polling()
+
+
+if __name__ == "__main__":
+    main()

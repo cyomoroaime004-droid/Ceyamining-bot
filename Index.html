@@ -1,0 +1,70 @@
+<!DOCTYPE html><html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CeyaMining</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: #101820;
+    color: white;
+    text-align: center;
+}
+header {
+    background: #142d24;
+    padding: 25px;
+}
+h1 { color: #00e676; }
+.card {
+    background: #1d2b35;
+    margin: 15px;
+    padding: 25px;
+    border-radius: 15px;
+}
+button {
+    background: #00c853;
+    color: white;
+    border: none;
+    padding: 14px 25px;
+    border-radius: 10px;
+    margin: 8px;
+    font-size: 16px;
+}
+</style>
+</head>
+<body><header>
+<h1>💎 CEYAMINING</h1>
+<p>Welcome to CeyaMining</p>
+</header><div class="card">
+<h2>Your Balance</h2>
+<h1 id="balance">0 Points</h1>
+<button onclick="telegram()">Open Telegram</button>
+</div><div class="card">
+<h3>⛏️ Mining</h3>
+<p>Mining dashboard</p>
+<button onclick="alert('Mining feature coming soon')">Start Mining</button>
+</div><div class="card">
+<h3>👥 Referral</h3>
+<p>Invite friends and earn points.</p>
+<button onclick="share()">Invite Friends</button>
+</div><div class="card">
+<h3>🎁 Rewards</h3>
+<p>Welcome bonus: 10 points</p>
+</div><script>
+const tg = window.Telegram.WebApp;
+tg.ready();
+tg.expand();
+
+function telegram() {
+    tg.close();
+}
+
+function share() {
+    const url = "https://t.me/share/url?url=" +
+    encodeURIComponent("https://t.me/YOUR_BOT_USERNAME");
+    tg.openTelegramLink(url);
+}
+</script></body>
+</html>

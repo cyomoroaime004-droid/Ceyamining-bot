@@ -1,7 +1,8 @@
 import os
 import json
 import logging
-from datetime import datetime, timezone, date
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import firebase_admin
 from firebase_admin import credentials, firestore
@@ -24,10 +25,13 @@ from telegram.ext import (
 # =================================
 
 TOKEN = os.getenv("BOT_TOKEN")
+FIREBASE_KEY = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON")
 
 WELCOME_BONUS = 10
 REFERRAL_BONUS = 10
 DAILY_BONUS = 5
+
+KIGALI = ZoneInfo("Africa/Kigali")
 
 logging.basicConfig(
     level=logging.INFO,
@@ -40,19 +44,64 @@ logger = logging.getLogger(__name__)
 # FIREBASE
 # =================================
 
-firebase_key = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON")
-
-if not firebase_key:
+if not FIREBASE_KEY:
     raise ValueError("FIREBASE_SERVICE_ACCOUNT_JSON missing!")
 
-cred = credentials.Certificate(json.loads(firebase_key))
+cred = credentials.Certificate(json.loads(FIREBASE_KEY))
 
 if not firebase_admin._apps:
     firebase_admin.initialize_app(cred)
 
 db = firestore.client()
-
 users = db.collection("users")
+
+
+# =================================
+# MAIN MENU
+# =================================
+
+def main_menu():
+
+    keyboard = [
+        [
+            InlineKeyboardButton(
+                "🎁 Daily Check-in",
+                callback_data="checkin"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "👥 Invite Friends",
+                callback_data="invite"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "💰 My Balance",
+                callback_data="balance"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "🏆 Leaderboard",
+                callback_data="leaderboard"
+            )
+        ]
+    ]
+
+    return InlineKeyboardMarkup(keyboard)
+
+
+def back_menu():
+
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                "🔙 Main Menu",
+                callback_data="home"
+            )
+        ]
+    ])
 
 
 # =================================
@@ -72,10 +121,15 @@ def register_transaction(
     if user.exists:
         return False
 
-    referrer = None
+    referrer_data = None
 
     if referrer_ref:
-        referrer = referrer_ref.get(transaction=transaction)
+        referrer = referrer_ref.get(
+            transaction=transaction
+        )
+
+        if referrer.exists:
+            referrer_data = referrer.to_dict()
 
     data = {
         "user_id": user_id,
@@ -83,17 +137,23 @@ def register_transaction(
         "referrals": 0,
         "referred_by": None,
         "referral_paid": False,
-        "welcome_bonus": True,
         "daily_checkin": None,
-        "created_at": datetime.now(timezone.utc).isoformat()
+        "created_at": datetime.now(
+            timezone.utc
+        ).isoformat()
     }
 
-    if referrer and referrer.exists:
-        data["referred_by"] = int(referrer.id)
+    if referrer_data:
+
+        data["referred_by"] = int(referrer_ref.id)
+        data["referral_paid"] = True
 
         transaction.update(
             referrer_ref,
             {
+                "balance": firestore.Increment(
+                    REFERRAL_BONUS
+                ),
                 "referrals": firestore.Increment(1)
             }
         )
@@ -136,27 +196,10 @@ def checkin_transaction(transaction, user_ref):
 
     data = user.to_dict()
 
-    today = date.today().isoformat()
+    today = datetime.now(KIGALI).date().isoformat()
 
     if data.get("daily_checkin") == today:
         return "already"
-
-    referrer = data.get("referred_by")
-
-    referrer_ref = (
-        users.document(str(referrer))
-        if referrer else None
-    )
-
-    referrer_data = None
-
-    if referrer_ref:
-        referrer_snapshot = referrer_ref.get(
-            transaction=transaction
-        )
-
-        if referrer_snapshot.exists:
-            referrer_data = referrer_snapshot.to_dict()
 
     transaction.update(
         user_ref,
@@ -166,32 +209,11 @@ def checkin_transaction(transaction, user_ref):
         }
     )
 
-    if referrer_data and not data.get("referral_paid", False):
-
-        transaction.update(
-            referrer_ref,
-            {
-                "balance": firestore.Increment(REFERRAL_BONUS)
-            }
-        )
-
-        transaction.update(
-            user_ref,
-            {
-                "referral_paid": True
-            }
-        )
-
-    return {
-        "reward": DAILY_BONUS,
-        "referral": bool(
-            referrer_data and not data.get("referral_paid", False)
-        )
-    }
+    return DAILY_BONUS
 
 
 # =================================
-# START
+# START COMMAND
 # =================================
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -201,53 +223,25 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     referrer = None
 
     if context.args:
+
         try:
             referrer = int(context.args[0])
         except ValueError:
             pass
 
     try:
+
         register_user(user_id, referrer)
 
     except Exception:
-        logger.exception("Registration failed")
+
+        logger.exception("Registration error")
 
         await update.message.reply_text(
-            "Registration failed. Please try again later."
+            "⚠️ Registration failed. Please try again."
         )
+
         return
-
-    keyboard = [
-
-        [
-            InlineKeyboardButton(
-                "🎁 Daily Check-in",
-                callback_data="checkin"
-            )
-        ],
-
-        [
-            InlineKeyboardButton(
-                "👥 Invite Friends",
-                callback_data="invite"
-            )
-        ],
-
-        [
-            InlineKeyboardButton(
-                "💰 My Balance",
-                callback_data="balance"
-            )
-        ],
-
-        [
-            InlineKeyboardButton(
-                "🏆 Leaderboard",
-                callback_data="leaderboard"
-            )
-        ]
-
-    ]
 
     await update.message.reply_text(
 
@@ -257,15 +251,17 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "👥 Referral Bonus: 10 Points\n"
         "📅 Daily Check-in: 5 Points\n\n"
 
-        "Choose an option below:",
+        "⭐ Start collecting points today!\n\n"
 
-        reply_markup=InlineKeyboardMarkup(keyboard)
+        "Choose an option:",
+
+        reply_markup=main_menu()
 
     )
 
 
 # =================================
-# BUTTONS
+# BUTTON HANDLER
 # =================================
 
 async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -278,7 +274,24 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     user_ref = users.document(str(user_id))
 
-    if query.data == "checkin":
+    action = query.data
+
+    # HOME
+
+    if action == "home":
+
+        await query.edit_message_text(
+
+            "🚀 CEYAMINING MAIN MENU\n\n"
+            "Choose an option below:",
+
+            reply_markup=main_menu()
+
+        )
+
+    # CHECK-IN
+
+    elif action == "checkin":
 
         try:
 
@@ -290,122 +303,193 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if result is None:
 
                 await query.edit_message_text(
-                    "Account not found. Use /start."
+                    "Account not found. Use /start.",
+                    reply_markup=back_menu()
                 )
+
                 return
 
             if result == "already":
 
                 await query.edit_message_text(
-                    "✅ You already collected today's bonus!\n"
-                    "Come back tomorrow."
+
+                    "✅ YOU ALREADY CHECKED IN!\n\n"
+                    "Come back tomorrow for another bonus.",
+
+                    reply_markup=back_menu()
+
                 )
+
                 return
 
-            message = (
-                "🎉 DAILY CHECK-IN SUCCESS!\n\n"
-                f"⭐ You earned {DAILY_BONUS} Points."
+            await query.edit_message_text(
+
+                "🎉 CHECK-IN SUCCESS!\n\n"
+                f"⭐ You earned {DAILY_BONUS} Points!\n\n"
+                "Come back tomorrow!",
+
+                reply_markup=back_menu()
+
             )
-
-            if result["referral"]:
-
-                message += (
-                    "\n\n🎁 Your inviter also received "
-                    f"{REFERRAL_BONUS} Points!"
-                )
-
-            await query.edit_message_text(message)
 
         except Exception:
 
-            logger.exception("Check-in failed")
+            logger.exception("Check-in error")
 
             await query.edit_message_text(
-                "Something went wrong. Try again."
+
+                "⚠️ Something went wrong. Try again.",
+
+                reply_markup=back_menu()
+
             )
 
-    elif query.data == "invite":
+    # INVITE
 
-        bot = await context.bot.get_me()
+    elif action == "invite":
 
-        link = (
-            f"https://t.me/{bot.username}"
-            f"?start={user_id}"
-        )
+        try:
 
-        user = user_ref.get().to_dict()
+            bot = await context.bot.get_me()
 
-        referrals = user.get("referrals", 0)
+            link = (
+                f"https://t.me/{bot.username}"
+                f"?start={user_id}"
+            )
 
-        await query.edit_message_text(
+            snapshot = user_ref.get()
 
-            "👥 INVITE FRIENDS\n\n"
+            if not snapshot.exists:
 
-            "Your referral link:\n"
-            f"{link}\n\n"
+                await query.edit_message_text(
+                    "Account not found. Use /start.",
+                    reply_markup=back_menu()
+                )
 
-            f"Total referrals: {referrals}\n"
-            f"Reward: {REFERRAL_BONUS} Points\n\n"
+                return
 
-            "Share your link with friends!"
+            user = snapshot.to_dict()
 
-        )
-
-    elif query.data == "balance":
-
-        user = user_ref.get().to_dict()
-
-        if not user:
+            referrals = user.get("referrals", 0)
 
             await query.edit_message_text(
-                "Account not found."
-            )
-            return
 
-        await query.edit_message_text(
+                "👥 INVITE FRIENDS\n\n"
 
-            "💰 YOUR CEYAMINING ACCOUNT\n\n"
+                "🔗 YOUR REFERRAL LINK:\n"
+                f"{link}\n\n"
 
-            f"⭐ Balance: {user.get('balance', 0)} Points\n"
-            f"👥 Referrals: {user.get('referrals', 0)}\n\n"
+                f"👥 Total Referrals: {referrals}\n"
+                f"🎁 Reward: {REFERRAL_BONUS} Points\n\n"
 
-            "Keep checking in every day!"
+                "Share your link with friends!",
 
-        )
+                reply_markup=back_menu()
 
-    elif query.data == "leaderboard":
-
-        docs = users.order_by(
-            "balance",
-            direction=firestore.Query.DESCENDING
-        ).limit(10).stream()
-
-        message = "🏆 TOP 10 USERS\n\n"
-
-        position = 1
-
-        for doc in docs:
-
-            data = doc.to_dict()
-
-            message += (
-                f"{position}. User {doc.id} - "
-                f"{data.get('balance', 0)} Points\n"
             )
 
-            position += 1
+        except Exception:
 
-        await query.edit_message_text(message)
+            logger.exception("Invite error")
+
+            await query.edit_message_text(
+                "Unable to load referral information.",
+                reply_markup=back_menu()
+            )
+
+    # BALANCE
+
+    elif action == "balance":
+
+        try:
+
+            snapshot = user_ref.get()
+
+            if not snapshot.exists:
+
+                await query.edit_message_text(
+                    "Account not found. Use /start.",
+                    reply_markup=back_menu()
+                )
+
+                return
+
+            user = snapshot.to_dict()
+
+            await query.edit_message_text(
+
+                "💰 YOUR CEYAMINING ACCOUNT\n\n"
+
+                f"⭐ Balance: {user.get('balance', 0)} Points\n"
+                f"👥 Referrals: {user.get('referrals', 0)}\n\n"
+
+                "Keep collecting points every day!",
+
+                reply_markup=back_menu()
+
+            )
+
+        except Exception:
+
+            logger.exception("Balance error")
+
+            await query.edit_message_text(
+                "Unable to load balance.",
+                reply_markup=back_menu()
+            )
+
+    # LEADERBOARD
+
+    elif action == "leaderboard":
+
+        try:
+
+            docs = users.order_by(
+                "balance",
+                direction=firestore.Query.DESCENDING
+            ).limit(10).stream()
+
+            message = "🏆 CEYAMINING TOP 10\n\n"
+
+            position = 1
+
+            for doc in docs:
+
+                data = doc.to_dict()
+
+                message += (
+                    f"{position}. User {doc.id[-4:]}"
+                    f" - {data.get('balance', 0)} Points\n"
+                )
+
+                position += 1
+
+            if position == 1:
+                message += "No users yet."
+
+            await query.edit_message_text(
+
+                message,
+
+                reply_markup=back_menu()
+
+            )
+
+        except Exception:
+
+            logger.exception("Leaderboard error")
+
+            await query.edit_message_text(
+                "Unable to load leaderboard.",
+                reply_markup=back_menu()
+            )
 
 
 # =================================
 # HELP
 # =================================
 
-async def help_command(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
+async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await update.message.reply_text(
 
@@ -418,8 +502,20 @@ async def help_command(
         "👥 Referral Bonus: 10 Points\n"
         "📅 Daily Check-in: 5 Points\n\n"
 
-        "Collect points every day!"
+        "Invite friends and collect points!"
 
+    )
+
+
+# =================================
+# ERROR HANDLER
+# =================================
+
+async def error_handler(update, context):
+
+    logger.error(
+        "Telegram error: %s",
+        context.error
     )
 
 
@@ -445,6 +541,8 @@ def main():
     app.add_handler(
         CallbackQueryHandler(buttons)
     )
+
+    app.add_error_handler(error_handler)
 
     logger.info("CEYAMINING BOT STARTED!")
 

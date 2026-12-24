@@ -16,11 +16,9 @@ CommandHandler,
 ContextTypes,
 )
 
-=========================================================
-
-CONFIGURATION
-
-=========================================================
+# =========================================================
+# CONFIGURATION
+# =========================================================
 
 TOKEN = os.getenv("BOT_TOKEN")
 FIREBASE_KEY = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON")

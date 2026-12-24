@@ -612,47 +612,46 @@ async def error_handler(
     )
 
 
-=========================================================
-
-MAIN
-
-=========================================================
+# =========================================================
+# MAIN
+# =========================================================
 
 def main():
 
-if not TOKEN:
-    raise RuntimeError(
-        "Missing BOT_TOKEN environment variable"
+    if not TOKEN:
+        raise RuntimeError(
+            "Missing BOT_TOKEN environment variable"
+        )
+
+    threading.Thread(
+        target=run_web,
+        daemon=True,
+    ).start()
+
+    application = (
+        Application.builder()
+        .token(TOKEN)
+        .build()
     )
 
-threading.Thread(
-    target=run_web,
-    daemon=True,
-).start()
+    application.add_handler(
+        CommandHandler("start", start)
+    )
 
-application = (
-    Application.builder()
-    .token(TOKEN)
-    .build()
-)
+    application.add_handler(
+        CommandHandler("help", help_command)
+    )
 
-application.add_handler(
-    CommandHandler("start", start)
-)
+    application.add_handler(
+        CallbackQueryHandler(buttons)
+    )
 
-application.add_handler(
-    CommandHandler("help", help_command)
-)
+    application.add_error_handler(error_handler)
 
-application.add_handler(
-    CallbackQueryHandler(buttons)
-)
+    logger.info("CEYAMINING BOT STARTING")
 
-application.add_error_handler(error_handler)
+    application.run_polling()
 
-logger.info("CEYAMINING BOT STARTING")
 
-application.run_polling()
-
-if name == "main":
-main()
+if __name__ == "__main__":
+    main()

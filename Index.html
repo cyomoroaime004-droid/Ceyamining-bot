@@ -1,70 +1,533 @@
-<!DOCTYPE html><html lang="en">
+<!DOCTYPE html>
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>CeyaMining</title>
+<title>CEYAMINING</title>
+
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+
 <style>
-body {
+* {
     margin: 0;
-    font-family: Arial, sans-serif;
-    background: #101820;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    background: #080e18;
     color: white;
-    text-align: center;
+    font-family: Arial, sans-serif;
+    padding: 18px;
+    padding-bottom: 90px;
 }
-header {
-    background: #142d24;
-    padding: 25px;
+
+.header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 25px;
 }
-h1 { color: #00e676; }
+
+.logo {
+    color: #f5c542;
+    font-size: 24px;
+    font-weight: bold;
+}
+
+.profile {
+    background: #172536;
+    padding: 10px;
+    border-radius: 12px;
+}
+
 .card {
-    background: #1d2b35;
-    margin: 15px;
-    padding: 25px;
+    background: linear-gradient(135deg,#142c32,#10201e);
+    border: 1px solid #245044;
+    border-radius: 18px;
+    padding: 22px;
+    margin-bottom: 18px;
+}
+
+.label {
+    color: #a9b7c5;
+    font-size: 14px;
+}
+
+.balance {
+    font-size: 34px;
+    font-weight: bold;
+    color: #f5c542;
+    margin: 12px 0;
+}
+
+.section-title {
+    margin: 22px 0 14px;
+    font-size: 19px;
+}
+
+.stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+
+.stat {
+    background: #142031;
+    border: 1px solid #26384b;
+    padding: 18px;
     border-radius: 15px;
 }
+
+.stat h3 {
+    color: #f5c542;
+    margin-top: 10px;
+}
+
 button {
-    background: #00c853;
-    color: white;
     border: none;
-    padding: 14px 25px;
-    border-radius: 10px;
-    margin: 8px;
-    font-size: 16px;
+    cursor: pointer;
+    border-radius: 12px;
+    padding: 15px;
+    font-weight: bold;
+    font-size: 15px;
+}
+
+.primary {
+    background: #e9b936;
+    color: #101820;
+    width: 100%;
+}
+
+.secondary {
+    background: #203246;
+    color: white;
+    width: 100%;
+    margin-top: 10px;
+}
+
+.mining {
+    text-align: center;
+    padding: 25px;
+}
+
+.mine-icon {
+    font-size: 65px;
+    margin: 15px;
+}
+
+.nav {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    background: #111c2b;
+    display: flex;
+    justify-content: space-around;
+    padding: 15px 5px;
+    border-top: 1px solid #29384a;
+}
+
+.nav button {
+    background: transparent;
+    color: #aebdce;
+    font-size: 12px;
+    padding: 8px 5px;
+}
+
+.nav button.active {
+    color: #f5c542;
+}
+
+.page {
+    display: none;
+}
+
+.page.active {
+    display: block;
+}
+
+.message {
+    color: #aebdce;
+    margin-top: 15px;
+    font-size: 13px;
+    text-align: center;
+}
+
+.hidden {
+    display: none !important;
 }
 </style>
 </head>
-<body><header>
-<h1>💎 CEYAMINING</h1>
-<p>Welcome to CeyaMining</p>
-</header><div class="card">
-<h2>Your Balance</h2>
-<h1 id="balance">0 Points</h1>
-<button onclick="telegram()">Open Telegram</button>
-</div><div class="card">
-<h3>⛏️ Mining</h3>
-<p>Mining dashboard</p>
-<button onclick="alert('Mining feature coming soon')">Start Mining</button>
-</div><div class="card">
-<h3>👥 Referral</h3>
-<p>Invite friends and earn points.</p>
-<button onclick="share()">Invite Friends</button>
-</div><div class="card">
-<h3>🎁 Rewards</h3>
-<p>Welcome bonus: 10 points</p>
-</div><script>
+
+<body>
+
+<header class="header">
+    <div class="logo">⛏️ CEYAMINING</div>
+    <div class="profile" id="username">Loading...</div>
+</header>
+
+<!-- HOME -->
+
+<section id="home" class="page active">
+
+    <div class="card">
+        <div class="label">TOTAL BALANCE</div>
+        <div class="balance" id="balance">--</div>
+        <div class="label">CEYA POINTS</div>
+    </div>
+
+    <div class="stats">
+
+        <div class="stat">
+            <div>👥 Referrals</div>
+            <h3 id="referrals">--</h3>
+        </div>
+
+        <div class="stat">
+            <div>🎁 Daily Reward</div>
+            <h3>5 Points</h3>
+        </div>
+
+    </div>
+
+    <h2 class="section-title">⛏️ Mining Center</h2>
+
+    <div class="card mining">
+        <div class="mine-icon">⛏️</div>
+        <h2>CEYA MINING</h2>
+        <p class="message">Welcome to CeyaMining Mini App</p>
+        <br>
+        <button class="primary" onclick="openPage('mining')">
+            START MINING
+        </button>
+    </div>
+
+</section>
+
+<!-- MINING -->
+
+<section id="mining" class="page">
+
+    <h2 class="section-title">⛏️ Mining Center</h2>
+
+    <div class="card mining">
+        <div class="mine-icon">💎</div>
+        <h2>CEYA MINING</h2>
+        <p class="message">
+            Your mining dashboard
+        </p>
+        <br>
+        <p id="miningStatus">Mining system not connected yet.</p>
+    </div>
+
+</section>
+
+<!-- REWARDS -->
+
+<section id="rewards" class="page">
+
+    <h2 class="section-title">🎁 Daily Rewards</h2>
+
+    <div class="card">
+        <h3>Daily Check-in</h3>
+        <p class="message">Claim your daily 5 points.</p>
+        <br>
+        <button class="primary" onclick="checkin()">
+            CLAIM REWARD
+        </button>
+        <p id="checkinMessage" class="message"></p>
+    </div>
+
+</section>
+
+<!-- REFERRAL -->
+
+<section id="referral" class="page">
+
+    <h2 class="section-title">👥 Invite Friends</h2>
+
+    <div class="card">
+        <h3>Invite & Earn</h3>
+        <p class="message">
+            Invite friends and earn 10 points for each successful referral.
+        </p>
+        <br>
+        <button class="primary" onclick="copyReferral()">
+            COPY INVITE LINK
+        </button>
+        <p id="referralMessage" class="message"></p>
+    </div>
+
+</section>
+
+<!-- LEADERBOARD -->
+
+<section id="leaderboard" class="page">
+
+    <h2 class="section-title">🏆 Leaderboard</h2>
+
+    <div class="card" id="leaderboardList">
+        Loading leaderboard...
+    </div>
+
+</section>
+
+<!-- ADMIN -->
+
+<section id="admin" class="page hidden">
+
+    <h2 class="section-title">👑 Admin Dashboard</h2>
+
+    <div class="stats">
+
+        <div class="stat">
+            Total Users
+            <h3 id="totalUsers">--</h3>
+        </div>
+
+        <div class="stat">
+            Today's Users
+            <h3 id="todayUsers">--</h3>
+        </div>
+
+        <div class="stat">
+            Total Referrals
+            <h3 id="totalReferrals">--</h3>
+        </div>
+
+        <div class="stat">
+            Total Points
+            <h3 id="totalPoints">--</h3>
+        </div>
+
+        <div class="stat">
+            Today's Check-ins
+            <h3 id="todayCheckins">--</h3>
+        </div>
+
+    </div>
+
+</section>
+
+<nav class="nav">
+
+    <button class="active" onclick="openPage('home',this)">🏠<br>Home</button>
+
+    <button onclick="openPage('mining',this)">⛏️<br>Mining</button>
+
+    <button onclick="openPage('rewards',this)">🎁<br>Rewards</button>
+
+    <button onclick="openPage('referral',this)">👥<br>Invite</button>
+
+    <button onclick="openPage('leaderboard',this)">🏆<br>Rank</button>
+
+</nav>
+
+<script>
+
 const tg = window.Telegram.WebApp;
+
 tg.ready();
 tg.expand();
 
-function telegram() {
-    tg.close();
+const ADMIN_ID = 8788525424;
+
+// API will use the same Render domain.
+const API = window.location.origin;
+
+const user = tg.initDataUnsafe?.user;
+
+if (user) {
+    document.getElementById("username").textContent =
+        user.first_name || "User";
 }
 
-function share() {
-    const url = "https://t.me/share/url?url=" +
-    encodeURIComponent("https://t.me/YOUR_BOT_USERNAME");
-    tg.openTelegramLink(url);
+if (user && Number(user.id) === ADMIN_ID) {
+    document.getElementById("admin").classList.remove("hidden");
+
+    const nav = document.querySelector(".nav");
+
+    const adminButton = document.createElement("button");
+
+    adminButton.innerHTML = "👑<br>Admin";
+
+    adminButton.onclick = () => openPage("admin", adminButton);
+
+    nav.appendChild(adminButton);
 }
-</script></body>
+
+function openPage(page, button) {
+
+    document.querySelectorAll(".page").forEach(p => {
+        p.classList.remove("active");
+    });
+
+    document.getElementById(page).classList.add("active");
+
+    document.querySelectorAll(".nav button").forEach(b => {
+        b.classList.remove("active");
+    });
+
+    if (button) {
+        button.classList.add("active");
+    }
+
+    if (page === "leaderboard") loadLeaderboard();
+
+    if (page === "admin") loadAdmin();
+}
+
+async function apiRequest(path, method = "GET") {
+
+    const response = await fetch(API + path, {
+        method,
+        headers: {
+            "Content-Type": "application/json",
+            "X-Telegram-Init-Data": tg.initData
+        }
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+        throw new Error(data.error || "Request failed");
+    }
+
+    return data;
+}
+
+async function loadProfile() {
+
+    try {
+
+        const data = await apiRequest("/api/me");
+
+        document.getElementById("balance").textContent =
+            data.balance + " ⭐";
+
+        document.getElementById("referrals").textContent =
+            data.referrals;
+
+    } catch (error) {
+
+        document.getElementById("balance").textContent = "--";
+
+        console.error(error);
+    }
+}
+
+async function checkin() {
+
+    const output = document.getElementById("checkinMessage");
+
+    try {
+
+        const data = await apiRequest("/api/checkin", "POST");
+
+        output.textContent = data.message || "Check-in successful!";
+
+        loadProfile();
+
+    } catch (error) {
+
+        output.textContent = error.message;
+    }
+}
+
+async function copyReferral() {
+
+    const output = document.getElementById("referralMessage");
+
+    if (!user) {
+        output.textContent = "Open this app through Telegram.";
+        return;
+    }
+
+    try {
+
+        const data = await apiRequest("/api/me");
+
+        if (!data.referral_link) {
+            throw new Error("Referral link unavailable.");
+        }
+
+        if (navigator.clipboard) {
+            await navigator.clipboard.writeText(data.referral_link);
+            output.textContent = "Referral link copied!";
+        } else {
+            output.textContent = data.referral_link;
+        }
+
+    } catch (error) {
+
+        output.textContent = error.message;
+    }
+}
+
+async function loadLeaderboard() {
+
+    const box = document.getElementById("leaderboardList");
+
+    try {
+
+        const data = await apiRequest("/api/leaderboard");
+
+        box.innerHTML = "";
+
+        data.users.forEach((u, index) => {
+
+            const row = document.createElement("p");
+
+            row.style.padding = "10px";
+
+            row.textContent =
+                `${index + 1}. ${u.first_name} — ${u.balance} points`;
+
+            box.appendChild(row);
+        });
+
+    } catch (error) {
+
+        box.textContent = "Leaderboard is not connected yet.";
+    }
+}
+
+async function loadAdmin() {
+
+    const box = document.getElementById("totalUsers");
+
+    try {
+
+        const data = await apiRequest("/api/admin/stats");
+
+        document.getElementById("totalUsers").textContent =
+            data.total_users;
+
+        document.getElementById("todayUsers").textContent =
+            data.today_users;
+
+        document.getElementById("totalReferrals").textContent =
+            data.total_referrals;
+
+        document.getElementById("totalPoints").textContent =
+            data.total_points;
+
+        document.getElementById("todayCheckins").textContent =
+            data.today_checkins;
+
+    } catch (error) {
+
+        box.textContent = "Error";
+        console.error(error);
+    }
+}
+
+if (user) {
+    loadProfile();
+}
+
+</script>
+
+</body>
 </html>

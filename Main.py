@@ -612,30 +612,32 @@ async def error_handler(
     )
 
 
-# =========================================================
-# MAIN
-# =========================================================
+=========================================================
+
+MAIN
+
+=========================================================
 
 def main():
 
-    if not TOKEN:
-        raise RuntimeError(
-            "Missing BOT_TOKEN environment variable"
-        )
-
-    threading.Thread(
-        target=run_web,
-        daemon=True,
-    ).start()
-
-    application = (
-        Application.builder()
-        .token(TOKEN)
-        .build()
+if not TOKEN:
+    raise RuntimeError(
+        "Missing BOT_TOKEN environment variable"
     )
 
-    application.add_handler(
-CommandHandler("start", start)
+threading.Thread(
+    target=run_web,
+    daemon=True,
+).start()
+
+application = (
+    Application.builder()
+    .token(TOKEN)
+    .build()
+)
+
+application.add_handler(
+    CommandHandler("start", start)
 )
 
 application.add_handler(
@@ -650,10 +652,7 @@ application.add_error_handler(error_handler)
 
 logger.info("CEYAMINING BOT STARTING")
 
-import asyncio
-asyncio.set_event_loop(asyncio.new_event_loop())
 application.run_polling()
 
 if name == "main":
 main()
-

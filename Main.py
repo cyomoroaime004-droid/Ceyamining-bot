@@ -28,7 +28,7 @@ REFERRAL_BONUS = 10
 DAILY_BONUS = 5
 LEADERBOARD_LIMIT = 10
 
-web = Flask(name)
+web = Flask(__name__)
 
 try:
 KIGALI = ZoneInfo("Africa/Kigali")

@@ -635,23 +635,25 @@ def main():
     )
 
     application.add_handler(
-        CommandHandler("start", start)
-    )
+CommandHandler("start", start)
+)
 
-    application.add_handler(
-        CommandHandler("help", help_command)
-    )
+application.add_handler(
+    CommandHandler("help", help_command)
+)
 
-    application.add_handler(
-        CallbackQueryHandler(buttons)
-    )
+application.add_handler(
+    CallbackQueryHandler(buttons)
+)
 
-    application.add_error_handler(error_handler)
+application.add_error_handler(error_handler)
 
-    logger.info("CEYAMINING BOT STARTING")
+logger.info("CEYAMINING BOT STARTING")
 
-    application.run_polling()
+import asyncio
+asyncio.set_event_loop(asyncio.new_event_loop())
+application.run_polling()
 
+if name == "main":
+main()
 
-if __name__ == "__main__":
-    main()

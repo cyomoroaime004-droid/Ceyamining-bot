@@ -1,3 +1,2 @@
-python-telegram-bot>=21,<23
-firebase-admin>=6.5
-tzdata
+python-telegram-bot>=20.0,<23.0
+firebase-admin>=6.0.0,<8.0.0
